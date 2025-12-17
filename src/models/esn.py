@@ -22,37 +22,42 @@ class ESN:
         self.ridge_alpha = ridge_alpha
 
         rng = np.random.RandomState(seed)
-        self.W_in = (rng.rand(n_reservoir, n_inputs).astype(np.float32) - 0.5) * 2.0 * input_scale
+        # work in float64 for linear algebra stability, cast to float32 at the end
+        self.W_in = (rng.rand(n_reservoir, n_inputs).astype(np.float64) - 0.5) * 2.0 * input_scale
 
-        W = rng.rand(n_reservoir, n_reservoir).astype(np.float32) - 0.5
-        eigvals = np.linalg.eigvals(W)
-        current_radius = np.max(np.abs(eigvals))
-        W *= spectral_radius / current_radius
-        self.W = W.astype(np.float32)
+        W_raw = rng.rand(n_reservoir, n_reservoir).astype(np.float64) - 0.5
+        eigvals = np.linalg.eigvals(W_raw)
+        sr = np.max(np.abs(eigvals))
+        self.W = (W_raw * (spectral_radius / sr)).astype(np.float64)
         self.W_out = None
 
     def _compute_states(self, X: np.ndarray) -> np.ndarray:
         """Compute reservoir states for each window in X (N, T)."""
         N, T = X.shape
-        states = np.zeros((N, self.n_reservoir), dtype=np.float32)
+        states = np.zeros((N, self.n_reservoir), dtype=np.float64)
         for n in range(N):
-            x = np.zeros(self.n_reservoir, dtype=np.float32)
+            x = np.zeros(self.n_reservoir, dtype=np.float64)
             u_seq = X[n]
             for t in range(T):
-                u_t = np.array([u_seq[t]], dtype=np.float32)
+                u_t = np.array([u_seq[t]], dtype=np.float64)
                 preact = self.W_in @ u_t + self.W @ x
                 x_new = np.tanh(preact)
                 x = (1.0 - self.leak_rate) * x + self.leak_rate * x_new
             states[n] = x
-        return states
+        return states.astype(np.float32)
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> None:
-        states = self._compute_states(X)
+        """
+        Fit readout via ridge regression solved as a regularized least squares
+        to avoid potential MKL/BLAS instability from direct solve.
+        """
+        states = self._compute_states(X).astype(np.float64)
         N = states.shape[0]
-        S = np.hstack([states, np.ones((N, 1), dtype=np.float32)])
-        alpha = self.ridge_alpha
-        A = S.T @ S + alpha * np.eye(S.shape[1], dtype=np.float32)
-        B = S.T @ y
+        S = np.hstack([states, np.ones((N, 1), dtype=np.float64)])
+        alpha = float(self.ridge_alpha)
+        I = np.eye(S.shape[1], dtype=np.float64)
+        A = S.T @ S + alpha * I
+        B = S.T @ y.astype(np.float64)
         self.W_out = np.linalg.solve(A, B).astype(np.float32)
 
     def predict(self, X: np.ndarray) -> np.ndarray:
