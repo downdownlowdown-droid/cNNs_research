@@ -179,7 +179,8 @@ def add_rule_based_labels(df: pd.DataFrame, market: str) -> pd.DataFrame:
     df["class_primary"] = class_primary
 
     # Tags
-    tags: List[List[str]] = [[] for _ in range(len(df))]
+    # use Series aligned to df.index to avoid positional/index mismatches
+    tags = pd.Series([[] for _ in range(len(df))], index=df.index, dtype=object)
     for idx in df.index:
         row_tags: List[str] = []
         if heavy_tail.loc[idx]:
@@ -194,12 +195,12 @@ def add_rule_based_labels(df: pd.DataFrame, market: str) -> pd.DataFrame:
             row_tags.append("high_lz")
         if lyap_valid.loc[idx] and lyap_high.loc[idx]:
             row_tags.append("lyap_positive")
-        tags[idx] = row_tags
-    df["tags"] = [_tag_list(t) for t in tags]
+        tags.at[idx] = row_tags
+    df["tags"] = tags.apply(_tag_list)
 
     # Lyapunov validity and reason
     df["lyap_valid"] = lyap_valid
-    reasons = []
+    reasons = pd.Series(index=df.index, dtype=object)
     for idx in df.index:
         r: List[str] = []
         if class_primary.loc[idx] == "unclassified":
@@ -216,7 +217,7 @@ def add_rule_based_labels(df: pd.DataFrame, market: str) -> pd.DataFrame:
             r.append("rule:mean_reverting_or_short_memory")
         if lyap_high.loc[idx]:
             r.append("lyap_high")
-        reasons.append(_tag_list(r))
+        reasons.at[idx] = _tag_list(r)
     df["classification_reason"] = reasons
 
     return df
