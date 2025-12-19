@@ -11,10 +11,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Tuple
+
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import numpy as np
 import pandas as pd
@@ -35,7 +39,7 @@ from src.models.transient_esn import TransientChaoticESN
 
 @dataclass
 class Config:
-    metrics_path: Path = Path("data/processed/metrics_full_labeled.parquet")
+    metrics_path: Path = Path(r"C:\Users\Дмитрий\Desktop\база\ИТМО\Курсовая_cNNs\cNNs_proj\data\processed\metrics_full_labeled.parquet")
     ru_dir: Path = Path(r"C:\Users\Дмитрий\Desktop\база\ИТМО\Курсовая_cNNs\cNNs_proj\data\raw\ru\D1")
     us_dir: Path = Path(r"C:\Users\Дмитрий\Desktop\база\ИТМО\Курсовая_cNNs\cNNs_proj\data\raw\us\Stocks")
     out_dir: Path = Path("artifacts/experiments")
@@ -53,9 +57,7 @@ class Config:
 def load_metrics(cfg: Config) -> pd.DataFrame:
     path = cfg.metrics_path
     if not path.exists():
-        alt = Path("artifacts/metrics/full_metrics_labeled.parquet")
-        if alt.exists():
-            path = alt
+        raise FileNotFoundError(f"metrics file not found at {path}")
     df = pd.read_parquet(path)
     return df
 
@@ -264,12 +266,12 @@ def fit_predict(model_name: str, window: int, X_train: np.ndarray, y_train: np.n
         model = LSTMForecastChaotic(input_size=1, hidden_size=64, num_layers=2, dropout=0.1, r=3.9)
         return train_torch_model(model, X_train[..., None], y_train, X_test[..., None], cfg, device, lstm=True)
     if model_name == "ChaoticESN":
-        model = ESN(n_inputs=1, n_reservoir=300, spectral_radius=1.5, input_scale=0.1, leak_rate=1.0, ridge_alpha=1e-4, seed=cfg.seed)
+        model = ESN(n_inputs=1, n_reservoir=200, spectral_radius=1.5, input_scale=0.1, leak_rate=1.0, ridge_alpha=1e-4, seed=cfg.seed)
         model.fit(X_train, y_train.reshape(-1, 1))
         pred = model.predict(X_test)
         return np.array([pred[0, 0]])
     if model_name == "TransientChaoticESN":
-        model = TransientChaoticESN(n_inputs=1, n_reservoir=300, spectral_radius=1.5, input_scale=0.1, leak_rate=1.0, ridge_alpha=1e-4, g_start=1.5, g_end=0.9, seed=cfg.seed)
+        model = TransientChaoticESN(n_inputs=1, n_reservoir=200, spectral_radius=1.5, input_scale=0.1, leak_rate=1.0, ridge_alpha=1e-4, g_start=1.5, g_end=0.9, seed=cfg.seed)
         model.fit(X_train, y_train.reshape(-1, 1))
         pred = model.predict(X_test)
         return np.array([pred[0, 0]])
@@ -419,7 +421,7 @@ def main(argv=None):
                     )
         done.add(key)
         done_path.write_text(json.dumps(list(done)))
-        if len(pred_rows) >= 100:
+    if len(pred_rows) >= 100:
             pd.DataFrame(pred_rows).to_parquet(cfg.out_dir / "predictions_long_checkpoint.parquet", index=False)
 
     pred_df = pd.DataFrame(pred_rows)
